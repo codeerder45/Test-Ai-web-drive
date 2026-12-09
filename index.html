@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <title>Natuurkunde Oefensite met AI-Hulpje</title>
+  <style>
+    body { font-family: sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px; }
+    textarea { width: 100%; height: 100px; margin-top: 8px; font-family: sans-serif; padding: 8px; box-sizing: border-box; }
+    button { margin-top: 12px; padding: 10px 16px; font-size: 16px; cursor: pointer; }
+    #status { color: #555; font-size: 14px; margin-top: 10px; }
+    #antwoord { background: #f4f4f4; padding: 15px; border-radius: 6px; margin-top: 15px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+
+  <h2>Natuurkunde Oefenvraag 1</h2>
+  <p id="oefenvraag">Een fietser rijdt met een constante snelheid van 18 km/u. Hoeveel meter legt de fietser af in 2 minuten?</p>
+
+  <label for="leerling-uitwerking">Jouw uitwerking tot nu toe:</label>
+  <textarea id="leerling-uitwerking" placeholder="Typ hier je berekening of gedachten..."></textarea>
+
+  <button id="hulp-knop">Vraag AI-hint</button>
+  <div id="status"></div>
+  <div id="antwoord">Hier verschijnt straks de hint van het AI-hulpje.</div>
+
+  <script type="module">
+    // 1. De juiste import-link naar WebLLM
+    import * as webllm from "https://esm.run/@mlc-ai/web-llm";
+
+    // 2. Lichtgewicht taalmodel dat goed is in Nederlandse uitleg
+    const GEKOZEN_MODEL = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
+    let engine = null;
+
+    const knop = document.getElementById("hulp-knop");
+    const statusTekst = document.getElementById("status");
+    const antwoordVak = document.getElementById("antwoord");
+
+    knop.addEventListener("click", async () => {
+      knop.disabled = true;
+
+      try {
+        // Stap A: Laad het AI-model alleen bij de eerste klik
+        if (!engine) {
+          statusTekst.innerText = "AI-hulpje wordt eenmalig geladen in je browser (even geduld)...";
+          engine = await webllm.CreateMLCEngine(GEKOZEN_MODEL, {
+            initProgressCallback: (voortgang) => {
+              statusTekst.innerText = `Laden: ${voortgang.text}`;
+            }
+          });
+        }
+
+        // Stap B: Stel de vraag aan de lokale AI in de browser
+        statusTekst.innerText = "AI denkt na over een hint...";
+        const vraag = document.getElementById("oefenvraag").innerText;
+        const uitwerking = document.getElementById("leerling-uitwerking").value;
+
+        const berichten = [
+          {
+            role: "system",
+            content: "Je bent een vriendelijke natuurkundedocent. Geef alleen een korte hint in het Nederlands om de leerling op weg te helpen (bijvoorbeeld over het omrekenen van eenheden of de juiste formule). Geef NOOIT direct het volledige eindantwoord."
+          },
+          {
+            role: "user",
+            content: `Oefenvraag: ${vraag}\nUitwerking van leerling: ${uitwerking}\nGeef een hint.`
+          }
+        ];
+
+        const resultaat = await engine.chat.completions.create({
+          messages: berichten,
+          max_tokens: 200
+        });
+
+        antwoordVak.innerText = resultaat.choices[0].message.content;
+        statusTekst.innerText = "Klaar!";
+      } catch (fout) {
+        statusTekst.innerText = "Fout bij laden (controleer of WebGPU aanstaat in Chrome).";
+        antwoordVak.innerText = fout.message;
+      } finally {
+        knop.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
