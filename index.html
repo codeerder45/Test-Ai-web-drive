@@ -2,32 +2,36 @@
 <html lang="nl">
 <head>
   <meta charset="UTF-8">
-  <title>Natuurkunde Oefensite met AI-Hulpje</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Natuurkunde AI-Hulpje</title>
   <style>
-    body { font-family: sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px; }
-    textarea { width: 100%; height: 100px; margin-top: 8px; font-family: sans-serif; padding: 8px; box-sizing: border-box; }
-    button { margin-top: 12px; padding: 10px 16px; font-size: 16px; cursor: pointer; }
-    #status { color: #555; font-size: 14px; margin-top: 10px; }
-    #antwoord { background: #f4f4f4; padding: 15px; border-radius: 6px; margin-top: 15px; white-space: pre-wrap; }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px; line-height: 1.5; }
+    label { display: block; font-weight: bold; margin-top: 16px; }
+    textarea { width: 100%; height: 95px; margin-top: 6px; font-family: inherit; font-size: 15px; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 6px; }
+    button { margin-top: 16px; padding: 12px 20px; font-size: 16px; background-color: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    button:disabled { background-color: #94a3b8; cursor: not-allowed; }
+    #status { color: #555; font-size: 14px; margin-top: 12px; }
+    #antwoord { background: #f4f4f4; padding: 16px; border-radius: 6px; margin-top: 16px; white-space: pre-wrap; }
   </style>
 </head>
 <body>
 
-  <h2>Natuurkunde Oefenvraag 1</h2>
-  <p id="oefenvraag">Een fietser rijdt met een constante snelheid van 18 km/u. Hoeveel meter legt de fietser af in 2 minuten?</p>
+  <h2>⚛️ Natuurkunde AI-Hulpje</h2>
+  <p>Loop je vast bij een opdracht van je oefensite? Vul hieronder de vraag in en vertel tot waar je bent gekomen.</p>
 
-  <label for="leerling-uitwerking">Jouw uitwerking tot nu toe:</label>
-  <textarea id="leerling-uitwerking" placeholder="Typ hier je berekening of gedachten..."></textarea>
+  <label for="leerling-vraag">1. Wat is de natuurkundevraag?</label>
+  <textarea id="leerling-vraag" placeholder="Plak of typ hier de volledige opgave..."></textarea>
 
-  <button id="hulp-knop">Vraag AI-hint</button>
+  <label for="leerling-vastloop">2. Tot waar ben je gekomen / waar loop je vast?</label>
+  <textarea id="leerling-vastloop" placeholder="Bijv. Ik weet niet welke formule ik moet gebruiken, of ik kom niet uit met het omrekenen van km/u naar m/s..."></textarea>
+
+  <button id="hulp-knop">Help mij verder</button>
   <div id="status"></div>
-  <div id="antwoord">Hier verschijnt straks de hint van het AI-hulpje.</div>
+  <div id="antwoord">Hier verschijnt straks de uitleg om je verder te helpen.</div>
 
   <script type="module">
-    // 1. De juiste import-link naar WebLLM
     import * as webllm from "https://esm.run/@mlc-ai/web-llm";
 
-    // 2. Lichtgewicht taalmodel dat goed is in Nederlandse uitleg
     const GEKOZEN_MODEL = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
     let engine = null;
 
@@ -36,10 +40,17 @@
     const antwoordVak = document.getElementById("antwoord");
 
     knop.addEventListener("click", async () => {
+      const vraag = document.getElementById("leerling-vraag").value.trim();
+      const vastloop = document.getElementById("leerling-vastloop").value.trim();
+
+      if (!vraag) {
+        statusTekst.innerText = "Vul eerst de natuurkundevraag in bij vak 1.";
+        return;
+      }
+
       knop.disabled = true;
 
       try {
-        // Stap A: Laad het AI-model alleen bij de eerste klik
         if (!engine) {
           statusTekst.innerText = "AI-hulpje wordt eenmalig geladen in je browser (even geduld)...";
           engine = await webllm.CreateMLCEngine(GEKOZEN_MODEL, {
@@ -49,31 +60,28 @@
           });
         }
 
-        // Stap B: Stel de vraag aan de lokale AI in de browser
-        statusTekst.innerText = "AI denkt na over een hint...";
-        const vraag = document.getElementById("oefenvraag").innerText;
-        const uitwerking = document.getElementById("leerling-uitwerking").value;
+        statusTekst.innerText = "AI bekijkt je vraag en waar je vastloopt...";
 
         const berichten = [
           {
             role: "system",
-            content: "Je bent een vriendelijke natuurkundedocent. Geef alleen een korte hint in het Nederlands om de leerling op weg te helpen (bijvoorbeeld over het omrekenen van eenheden of de juiste formule). Geef NOOIT direct het volledige eindantwoord."
+            content: "Je bent een geduldige Nederlandse natuurkundedocent. Een leerling geeft een natuurkundevraag en legt uit tot waar hij/zij is gekomen of waar hij/zij vastloopt. Reageer specifiek op het punt waar de leerling vastloopt. Geef een duidelijke tussenstap, formule of uitleg waarmee de leerling zelf weer verder kan rekenen, zonder meteen alleen het kale eindantwoord te geven."
           },
           {
             role: "user",
-            content: `Oefenvraag: ${vraag}\nUitwerking van leerling: ${uitwerking}\nGeef een hint.`
+            content: `Natuurkundevraag: ${vraag}\n\nWaar ik vastloop / wat ik al heb: ${vastloop || "Ik weet nog niet hoe ik moet beginnen."}`
           }
         ];
 
         const resultaat = await engine.chat.completions.create({
           messages: berichten,
-          max_tokens: 200
+          max_tokens: 350
         });
 
         antwoordVak.innerText = resultaat.choices[0].message.content;
-        statusTekst.innerText = "Klaar!";
+        statusTekst.innerText = "Klaar! Kom je er nog niet uit? Pas vak 2 aan en klik opnieuw.";
       } catch (fout) {
-        statusTekst.innerText = "Fout bij laden (controleer of WebGPU aanstaat in Chrome).";
+        statusTekst.innerText = "Fout bij laden (controleer of WebGPU aanstaat in Chrome of Edge).";
         antwoordVak.innerText = fout.message;
       } finally {
         knop.disabled = false;
