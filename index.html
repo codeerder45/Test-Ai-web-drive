@@ -58,7 +58,7 @@
 <body>
 
   <h2>⚛️ Natuurkunde AI-Hulpje</h2>
-  <div class="subtitle">Typ hieronder je natuurkundevraag of opdracht. De AI helpt je verder met de SPA-methode en extra uitleg.</div>
+  <div class="subtitle">Typ hieronder je natuurkundevraag. De AI helpt je verder met de SPA-methode en extra uitleg.</div>
 
   <div id="status">Typ je eerste vraag hieronder om het AI-hulpje te starten.</div>
   <div id="chat">AI-hulpje: Hoi! Plak je natuurkundevraag of vertel waar je niet uitkomt, dan lopen we er stap voor stap doorheen.</div>
@@ -70,10 +70,12 @@
   </div>
 
   <script type="module">
-    import * as webllm from "https://esm.run/@mlc-ai/web-llm";
+    // Gebruikt Transformers.js: werkt op ELKE laptop/Chromebook zonder WebGPU-fouten!
+    import { pipeline, TextStreamer } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.1.2";
 
-    const GEKOZEN_MODEL = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
-    let engine = null;
+    // Klein en razendsnel model (~350 MB)
+    const MODEL_NAAM = "onnx-community/Qwen2.5-0.5B-Instruct";
+    let generator = null;
 
     const statusEl = document.getElementById("status");
     const chatEl = document.getElementById("chat");
@@ -84,14 +86,12 @@
     const systeemInstructie = {
       role: "system",
       content: `Je bent een geduldige, duidelijke Nederlandse natuurkundedocent voor middelbare scholieren.
-Wanneer een leerling een vraag of opdracht geeft, help je diegene verder met de SPA-methode (Systematische Probleem Aanpak) en geef je extra uitleg in begrijpelijke taal:
-1. Gegeven: Zet overzichtelijk op een rij welke gegevens en eenheden in de vraag staan (en reken zo nodig om naar standaardeenheden).
-2. Gevraagd: Benoem duidelijk wat er precies berekend of uitgelegd moet worden.
-3. Formule / Aanpak: Geef de juiste formule of natuurkundige regel en leg kort uit waarom je deze gebruikt.
-4. Berekening & Antwoord: Laat de tussenstappen zien of help de leerling op weg naar het antwoord, inclusief de juiste eenheid.
-5. Extra uitleg: Geef een korte, heldere toelichting zodat de leerling het onderwerp echt snapt.
-
-Houd je toon bemoedigend en overzichtelijk.`
+Help de leerling verder met de SPA-methode (Systematische Probleem Aanpak) en geef extra uitleg in begrijpelijke taal:
+1. Gegeven: Zet op een rij welke gegevens en eenheden in de vraag staan.
+2. Gevraagd: Benoem wat er berekend of uitgelegd moet worden.
+3. Formule / Aanpak: Geef de juiste formule of regel en leg kort uit waarom.
+4. Berekening & Antwoord: Laat de tussenstappen zien met de juiste eenheid.
+5. Extra uitleg: Geef een korte, heldere toelichting zodat de leerling het snapt.`
     };
 
     let messages = [systeemInstructie];
@@ -105,38 +105,48 @@ Houd je toon bemoedigend en overzichtelijk.`
       sendBtn.disabled = true;
 
       try {
-        if (!engine) {
-          statusEl.textContent = "AI-model wordt eenmalig geladen in je browser (even geduld)...";
-          engine = await webllm.CreateMLCEngine(GEKOZEN_MODEL, {
-            initProgressCallback: (report) => {
-              statusEl.textContent = `Laden: ${report.text}`;
+        // Stap 1: Laad het snelle model éénmalig (werkt op normale CPU/Wasm, dus geen WebGPU nodig)
+        if (!generator) {
+          statusEl.textContent = "Snel AI-model eenmalig ophalen (ca. 350 MB)...";
+          generator = await pipeline("text-generation", MODEL_NAAM, {
+            dtype: "q4",
+            progress_callback: (info) => {
+              if (info.status === "progress") {
+                const procent = Math.round(info.progress);
+                statusEl.textContent = `Laden van AI-model: ${procent}% (${info.file})`;
+              }
             }
           });
         }
 
-        statusEl.textContent = "AI denkt na over de SPA-stappen en uitleg...";
+        statusEl.textContent = "AI schrijft de SPA-stappen en uitleg...";
         chatEl.textContent += `\n\nJij: ${text}\nAI-hulpje: `;
         chatEl.scrollTop = chatEl.scrollHeight;
 
         messages.push({ role: "user", content: text });
 
-        const chunks = await engine.chat.completions.create({
-          messages,
-          stream: true,
+        let reply = "";
+        const streamer = new TextStreamer(generator.tokenizer, {
+          skip_prompt: true,
+          skip_special_tokens: true,
+          callback_function: (nieuweTekst) => {
+            reply += nieuweTekst;
+            chatEl.textContent += nieuweTekst;
+            chatEl.scrollTop = chatEl.scrollHeight;
+          }
         });
 
-        let reply = "";
-        for await (const chunk of chunks) {
-          const delta = chunk.choices[0]?.delta?.content || "";
-          reply += delta;
-          chatEl.textContent += delta;
-          chatEl.scrollTop = chatEl.scrollHeight;
-        }
+        await generator(messages, {
+          max_new_tokens: 450,
+          temperature: 0.4,
+          do_sample: true,
+          streamer
+        });
 
         messages.push({ role: "assistant", content: reply });
-        statusEl.textContent = "✅ Klaar! Stel gerust een vervolgvraag als iets nog niet duidelijk is.";
+        statusEl.textContent = "✅ Klaar! Stel gerust een vervolgvraag.";
       } catch (fout) {
-        statusEl.textContent = "Fout bij laden (controleer of WebGPU aanstaat in Chrome of Edge).";
+        statusEl.textContent = "Er ging iets mis bij het laden.";
         chatEl.textContent += `\n[Foutmelding: ${fout.message}]`;
       } finally {
         promptInput.disabled = false;
