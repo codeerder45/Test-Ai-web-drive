@@ -3,31 +3,71 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Natuurkunde AI-Hulpje</title>
+  <title>Natuurkunde AI-Hulp (SPA-methode)</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px; line-height: 1.5; }
-    label { display: block; font-weight: bold; margin-top: 16px; }
-    textarea { width: 100%; height: 95px; margin-top: 6px; font-family: inherit; font-size: 15px; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 6px; }
-    button { margin-top: 16px; padding: 12px 20px; font-size: 16px; background-color: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 750px;
+      margin: 40px auto;
+      padding: 0 20px;
+      background-color: #f8fafc;
+      color: #1e293b;
+      line-height: 1.5;
+    }
+    h2 { margin-bottom: 4px; }
+    .subtitle { color: #64748b; font-size: 0.9em; margin-bottom: 16px; }
+    #status {
+      background: #e0f2fe;
+      color: #0369a1;
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 0.9em;
+    }
+    #chat {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      height: 380px;
+      overflow-y: auto;
+      padding: 16px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      white-space: pre-wrap;
+    }
+    .controls { display: flex; gap: 10px; }
+    input {
+      flex: 1;
+      padding: 12px;
+      font-size: 1em;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+    }
+    button {
+      padding: 12px 20px;
+      font-size: 1em;
+      background-color: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
     button:disabled { background-color: #94a3b8; cursor: not-allowed; }
-    #status { color: #555; font-size: 14px; margin-top: 12px; }
-    #antwoord { background: #f4f4f4; padding: 16px; border-radius: 6px; margin-top: 16px; white-space: pre-wrap; }
+    #reset-btn { background-color: #64748b; padding: 12px 14px; }
   </style>
 </head>
 <body>
 
   <h2>⚛️ Natuurkunde AI-Hulpje</h2>
-  <p>Loop je vast bij een opdracht van je oefensite? Vul hieronder de vraag in en vertel tot waar je bent gekomen.</p>
+  <div class="subtitle">Typ hieronder je natuurkundevraag of opdracht. De AI helpt je verder met de SPA-methode en extra uitleg.</div>
 
-  <label for="leerling-vraag">1. Wat is de natuurkundevraag?</label>
-  <textarea id="leerling-vraag" placeholder="Plak of typ hier de volledige opgave..."></textarea>
+  <div id="status">Typ je eerste vraag hieronder om het AI-hulpje te starten.</div>
+  <div id="chat">AI-hulpje: Hoi! Plak je natuurkundevraag of vertel waar je niet uitkomt, dan lopen we er stap voor stap doorheen.</div>
 
-  <label for="leerling-vastloop">2. Tot waar ben je gekomen / waar loop je vast?</label>
-  <textarea id="leerling-vastloop" placeholder="Bijv. Ik weet niet welke formule ik moet gebruiken, of ik kom niet uit met het omrekenen van km/u naar m/s..."></textarea>
-
-  <button id="hulp-knop">Help mij verder</button>
-  <div id="status"></div>
-  <div id="antwoord">Hier verschijnt straks de uitleg om je verder te helpen.</div>
+  <div class="controls">
+    <input type="text" id="prompt" placeholder="Typ hier je vraag of opdracht..." />
+    <button id="send">Verstuur</button>
+    <button id="reset-btn" title="Nieuw gesprek starten">Nieuw</button>
+  </div>
 
   <script type="module">
     import * as webllm from "https://esm.run/@mlc-ai/web-llm";
@@ -35,57 +75,84 @@
     const GEKOZEN_MODEL = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
     let engine = null;
 
-    const knop = document.getElementById("hulp-knop");
-    const statusTekst = document.getElementById("status");
-    const antwoordVak = document.getElementById("antwoord");
+    const statusEl = document.getElementById("status");
+    const chatEl = document.getElementById("chat");
+    const promptInput = document.getElementById("prompt");
+    const sendBtn = document.getElementById("send");
+    const resetBtn = document.getElementById("reset-btn");
 
-    knop.addEventListener("click", async () => {
-      const vraag = document.getElementById("leerling-vraag").value.trim();
-      const vastloop = document.getElementById("leerling-vastloop").value.trim();
+    const systeemInstructie = {
+      role: "system",
+      content: `Je bent een geduldige, duidelijke Nederlandse natuurkundedocent voor middelbare scholieren.
+Wanneer een leerling een vraag of opdracht geeft, help je diegene verder met de SPA-methode (Systematische Probleem Aanpak) en geef je extra uitleg in begrijpelijke taal:
+1. Gegeven: Zet overzichtelijk op een rij welke gegevens en eenheden in de vraag staan (en reken zo nodig om naar standaardeenheden).
+2. Gevraagd: Benoem duidelijk wat er precies berekend of uitgelegd moet worden.
+3. Formule / Aanpak: Geef de juiste formule of natuurkundige regel en leg kort uit waarom je deze gebruikt.
+4. Berekening & Antwoord: Laat de tussenstappen zien of help de leerling op weg naar het antwoord, inclusief de juiste eenheid.
+5. Extra uitleg: Geef een korte, heldere toelichting zodat de leerling het onderwerp echt snapt.
 
-      if (!vraag) {
-        statusTekst.innerText = "Vul eerst de natuurkundevraag in bij vak 1.";
-        return;
-      }
+Houd je toon bemoedigend en overzichtelijk.`
+    };
 
-      knop.disabled = true;
+    let messages = [systeemInstructie];
+
+    async function sendMessage() {
+      const text = promptInput.value.trim();
+      if (!text) return;
+
+      promptInput.value = "";
+      promptInput.disabled = true;
+      sendBtn.disabled = true;
 
       try {
         if (!engine) {
-          statusTekst.innerText = "AI-hulpje wordt eenmalig geladen in je browser (even geduld)...";
+          statusEl.textContent = "AI-model wordt eenmalig geladen in je browser (even geduld)...";
           engine = await webllm.CreateMLCEngine(GEKOZEN_MODEL, {
-            initProgressCallback: (voortgang) => {
-              statusTekst.innerText = `Laden: ${voortgang.text}`;
+            initProgressCallback: (report) => {
+              statusEl.textContent = `Laden: ${report.text}`;
             }
           });
         }
 
-        statusTekst.innerText = "AI bekijkt je vraag en waar je vastloopt...";
+        statusEl.textContent = "AI denkt na over de SPA-stappen en uitleg...";
+        chatEl.textContent += `\n\nJij: ${text}\nAI-hulpje: `;
+        chatEl.scrollTop = chatEl.scrollHeight;
 
-        const berichten = [
-          {
-            role: "system",
-            content: "Je bent een geduldige Nederlandse natuurkundedocent. Een leerling geeft een natuurkundevraag en legt uit tot waar hij/zij is gekomen of waar hij/zij vastloopt. Reageer specifiek op het punt waar de leerling vastloopt. Geef een duidelijke tussenstap, formule of uitleg waarmee de leerling zelf weer verder kan rekenen, zonder meteen alleen het kale eindantwoord te geven."
-          },
-          {
-            role: "user",
-            content: `Natuurkundevraag: ${vraag}\n\nWaar ik vastloop / wat ik al heb: ${vastloop || "Ik weet nog niet hoe ik moet beginnen."}`
-          }
-        ];
+        messages.push({ role: "user", content: text });
 
-        const resultaat = await engine.chat.completions.create({
-          messages: berichten,
-          max_tokens: 350
+        const chunks = await engine.chat.completions.create({
+          messages,
+          stream: true,
         });
 
-        antwoordVak.innerText = resultaat.choices[0].message.content;
-        statusTekst.innerText = "Klaar! Kom je er nog niet uit? Pas vak 2 aan en klik opnieuw.";
+        let reply = "";
+        for await (const chunk of chunks) {
+          const delta = chunk.choices[0]?.delta?.content || "";
+          reply += delta;
+          chatEl.textContent += delta;
+          chatEl.scrollTop = chatEl.scrollHeight;
+        }
+
+        messages.push({ role: "assistant", content: reply });
+        statusEl.textContent = "✅ Klaar! Stel gerust een vervolgvraag als iets nog niet duidelijk is.";
       } catch (fout) {
-        statusTekst.innerText = "Fout bij laden (controleer of WebGPU aanstaat in Chrome of Edge).";
-        antwoordVak.innerText = fout.message;
+        statusEl.textContent = "Fout bij laden (controleer of WebGPU aanstaat in Chrome of Edge).";
+        chatEl.textContent += `\n[Foutmelding: ${fout.message}]`;
       } finally {
-        knop.disabled = false;
+        promptInput.disabled = false;
+        sendBtn.disabled = false;
+        promptInput.focus();
       }
+    }
+
+    sendBtn.addEventListener("click", sendMessage);
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendMessage();
+    });
+
+    resetBtn.addEventListener("click", () => {
+      messages = [systeemInstructie];
+      chatEl.textContent = "AI-hulpje: Nieuw gesprek gestart! Typ hieronder je volgende natuurkundevraag.";
     });
   </script>
 </body>
